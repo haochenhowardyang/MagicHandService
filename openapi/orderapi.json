@@ -1,0 +1,621 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "BoneClaw Order API",
+    "version": "1.0.0",
+    "description": "API for creating and managing direct vending machine orders"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080/api",
+      "description": "Local development server"
+    }
+  ],
+  "paths": {
+    "/store/{storeId}/orders": {
+      "get": {
+        "summary": "List Orders",
+        "description": "Get a paginated list of orders for a store with optional filtering by platform and status.",
+        "operationId": "getOrders",
+        "tags": ["Orders"],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the store",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "description": "Filter by order platform",
+            "schema": {
+              "type": "string",
+              "enum": ["IN_STORE", "UBER_EATS"],
+              "example": "IN_STORE"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by order status",
+            "schema": {
+              "type": "string",
+              "enum": ["PENDING", "DISPENSED", "EXPIRED", "CANCELLED"],
+              "example": "DISPENSED"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of orders to return (default 50, max 100)",
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "maximum": 100,
+              "example": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Number of orders to skip for pagination",
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "example": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of orders retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderListResponse"
+                },
+                "example": {
+                  "orders": [
+                    {
+                      "id": 987654321,
+                      "pickupCode": null,
+                      "platform": "IN_STORE",
+                      "status": "DISPENSED",
+                      "createdAt": "2025-01-21T10:30:00",
+                      "dispensedAt": "2025-01-21T10:30:05",
+                      "expiresAt": null,
+                      "itemCount": 2,
+                      "totalQuantity": 3
+                    },
+                    {
+                      "id": 123456789,
+                      "pickupCode": "A1B2C3",
+                      "platform": "UBER_EATS",
+                      "status": "PENDING",
+                      "createdAt": "2025-01-21T10:25:00",
+                      "dispensedAt": null,
+                      "expiresAt": "2025-01-21T10:55:00",
+                      "itemCount": 1,
+                      "totalQuantity": 2
+                    }
+                  ],
+                  "total": 150,
+                  "limit": 50,
+                  "offset": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/store/{storeId}/orders/{orderId}": {
+      "get": {
+        "summary": "Get Order Details",
+        "description": "Get detailed information about a specific order including all order items.",
+        "operationId": "getOrderById",
+        "tags": ["Orders"],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the store",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          },
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the order",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 987654321
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Order details retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderDetailResponse"
+                },
+                "example": {
+                  "id": 987654321,
+                  "pickupCode": "A1B2C3",
+                  "platform": "UBER_EATS",
+                  "status": "PENDING",
+                  "createdAt": "2025-01-21T10:30:00",
+                  "dispensedAt": null,
+                  "expiresAt": "2025-01-21T11:00:00",
+                  "items": [
+                    {
+                      "id": 1,
+                      "productId": 101,
+                      "productName": "Turkey Sandwich",
+                      "quantity": 2,
+                      "unitPrice": 8.99
+                    },
+                    {
+                      "id": 2,
+                      "productId": 106,
+                      "productName": "Coca-Cola",
+                      "quantity": 1,
+                      "unitPrice": 1.99
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderErrorResponse"
+                },
+                "example": {
+                  "error": "NOT_FOUND",
+                  "code": 404,
+                  "message": "Order not found"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/store/{storeId}/order": {
+      "post": {
+        "summary": "Create Vending Machine Order",
+        "description": "Create an order and dispense items immediately from vending machines in the store. The system finds channels with the lowest stock levels for each product and dispenses from those channels first. After dispensing, the menu is automatically synced to Uber Eats.",
+        "operationId": "createVendingMachineOrder",
+        "tags": ["Orders"],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the store to place the order in",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VendingMachineOrderRequest"
+              },
+              "example": {
+                "items": [
+                  {
+                    "productId": 1,
+                    "quantity": 2
+                  },
+                  {
+                    "productId": 6,
+                    "quantity": 1
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Order completed and items dispensed successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendingMachineOrderResponse"
+                },
+                "example": {
+                  "success": true,
+                  "orderId": 987654321,
+                  "message": "Order completed. Items dispensed successfully.",
+                  "totalAmount": 19.97,
+                  "items": [
+                    {
+                      "productId": 1,
+                      "productName": "Turkey Sandwich",
+                      "quantity": 2,
+                      "unitPrice": 8.99,
+                      "subtotal": 17.98,
+                      "channelNumber": 3
+                    },
+                    {
+                      "productId": 6,
+                      "productName": "Coca-Cola",
+                      "quantity": 1,
+                      "unitPrice": 1.99,
+                      "subtotal": 1.99,
+                      "channelNumber": 7
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (empty items, invalid quantity, product not available)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderErrorResponse"
+                },
+                "example": {
+                  "error": "INVALID_REQUEST",
+                  "code": 400,
+                  "message": "Product 123 not available in this store"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Store not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderErrorResponse"
+                },
+                "example": {
+                  "error": "NOT_FOUND",
+                  "code": 404,
+                  "message": "Store not found"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Insufficient stock for requested items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderErrorResponse"
+                },
+                "example": {
+                  "error": "INSUFFICIENT_STOCK",
+                  "code": 409,
+                  "message": "Insufficient stock for product 123"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "VendingMachineOrderRequest": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderItemRequest"
+            },
+            "minItems": 1,
+            "description": "Array of items to order"
+          }
+        },
+        "required": ["items"]
+      },
+      "OrderItemRequest": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "ID of the product to order"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Quantity of the product to order"
+          }
+        },
+        "required": ["productId", "quantity"]
+      },
+      "VendingMachineOrderResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "Whether the order was successful"
+          },
+          "orderId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unique identifier for the order"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable message about the order status"
+          },
+          "totalAmount": {
+            "type": "number",
+            "format": "double",
+            "description": "Total amount of the order"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderDispensedItem"
+            },
+            "description": "List of dispensed items"
+          }
+        },
+        "required": ["success", "orderId", "message", "totalAmount", "items"]
+      },
+      "OrderDispensedItem": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "ID of the product"
+          },
+          "productName": {
+            "type": "string",
+            "description": "Name of the product"
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "Quantity dispensed"
+          },
+          "unitPrice": {
+            "type": "number",
+            "format": "double",
+            "description": "Price per unit"
+          },
+          "subtotal": {
+            "type": "number",
+            "format": "double",
+            "description": "Subtotal for this item (quantity * unitPrice)"
+          },
+          "channelNumber": {
+            "type": "integer",
+            "description": "Channel number the item was dispensed from"
+          }
+        },
+        "required": ["productId", "productName", "quantity", "unitPrice", "subtotal", "channelNumber"]
+      },
+      "OrderErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Error type or short description"
+          },
+          "code": {
+            "type": "integer",
+            "description": "HTTP status code"
+          },
+          "message": {
+            "type": "string",
+            "description": "Detailed error message"
+          }
+        },
+        "required": ["error", "code", "message"]
+      },
+      "OrderListResponse": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderSummary"
+            },
+            "description": "List of order summaries"
+          },
+          "total": {
+            "type": "integer",
+            "description": "Total number of orders matching the filters"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of orders returned"
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of orders skipped"
+          }
+        },
+        "required": ["orders", "total", "limit", "offset"]
+      },
+      "OrderSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unique identifier for the order"
+          },
+          "pickupCode": {
+            "type": "string",
+            "nullable": true,
+            "description": "Pickup code for the order (only for UBER_EATS orders)"
+          },
+          "platform": {
+            "type": "string",
+            "enum": ["IN_STORE", "UBER_EATS"],
+            "description": "Platform the order was placed from"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["PENDING", "DISPENSED", "EXPIRED", "CANCELLED"],
+            "description": "Current status of the order"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the order was created"
+          },
+          "dispensedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the order was dispensed"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the order expires (for UBER_EATS orders)"
+          },
+          "itemCount": {
+            "type": "integer",
+            "description": "Number of distinct items in the order"
+          },
+          "totalQuantity": {
+            "type": "integer",
+            "description": "Total quantity of all items in the order"
+          }
+        },
+        "required": ["id", "platform", "status", "createdAt", "itemCount", "totalQuantity"]
+      },
+      "OrderDetailResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unique identifier for the order"
+          },
+          "pickupCode": {
+            "type": "string",
+            "nullable": true,
+            "description": "Pickup code for the order (only for UBER_EATS orders)"
+          },
+          "platform": {
+            "type": "string",
+            "enum": ["IN_STORE", "UBER_EATS"],
+            "description": "Platform the order was placed from"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["PENDING", "DISPENSED", "EXPIRED", "CANCELLED"],
+            "description": "Current status of the order"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the order was created"
+          },
+          "dispensedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the order was dispensed"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the order expires (for UBER_EATS orders)"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderItemDetail"
+            },
+            "description": "List of items in the order"
+          }
+        },
+        "required": ["id", "platform", "status", "createdAt", "items"]
+      },
+      "OrderItemDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unique identifier for the order item"
+          },
+          "productId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "ID of the product"
+          },
+          "productName": {
+            "type": "string",
+            "description": "Name of the product"
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "Quantity ordered"
+          },
+          "unitPrice": {
+            "type": "number",
+            "format": "double",
+            "description": "Price per unit"
+          }
+        },
+        "required": ["id", "productId", "productName", "quantity", "unitPrice"]
+      }
+    },
+    "securitySchemes": {
+      "apiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+        "description": "API key for vending machine authentication"
+      }
+    }
+  },
+  "security": [
+    {
+      "apiKey": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Orders",
+      "description": "Operations for creating and managing direct vending machine orders"
+    }
+  ]
+}

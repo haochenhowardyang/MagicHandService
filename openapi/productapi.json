@@ -1,0 +1,1180 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "BoneClaw Product Management API",
+    "version": "1.0.0",
+    "description": "API for managing products and product images in the BoneClaw vending machine system"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080/api",
+      "description": "Local development server"
+    }
+  ],
+  "paths": {
+    "/product/store/{storeId}": {
+      "get": {
+        "summary": "Get All Products by Store",
+        "description": "Retrieve a list of all products for a specific store from the inventory",
+        "operationId": "getAllProductsByStore",
+        "tags": ["Products"],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the store to get products for",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 5524721560491442176
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Products retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "products": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ProductSummaryWithImage"
+                      }
+                    }
+                  },
+                  "required": ["products"]
+                },
+                "example": {
+                  "products": [
+                    {
+                      "id": 1,
+                      "name": "Turkey Sandwich",
+                      "price": 8.99,
+                      "imageUrl": "http://localhost:8080/uploads/products/img1.jpg"
+                    },
+                    {
+                      "id": 2,
+                      "name": "Caesar Salad",
+                      "price": 7.49,
+                      "imageUrl": "http://localhost:8080/uploads/products/img2.jpg"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Store not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Store not found",
+                  "message": "Store with ID 1 does not exist"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/product": {
+      "post": {
+        "summary": "Create Product",
+        "description": "Create a new product in the system. Images can be added later using the image upload API.",
+        "operationId": "createProduct",
+        "tags": ["Products"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProductRequest"
+              },
+              "example": {
+                "name": "Turkey Sandwich",
+                "description": "Fresh turkey sandwich with lettuce and tomato",
+                "price": 8.99,
+                "storeId": 1,
+                "itemsInStock": 20
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Product created successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductBasic"
+                },
+                "example": {
+                  "id": 1,
+                  "name": "Turkey Sandwich",
+                  "description": "Fresh turkey sandwich with lettuce and tomato",
+                  "price": 8.99,
+                  "itemsInStock": 20,
+                  "itemsSold": 0
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Invalid input",
+                  "message": "Product name is required and must be between 1-100 characters"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/product/{productId}": {
+      "get": {
+        "summary": "Get Product Information",
+        "description": "Retrieve complete information for a specific product including all details and images",
+        "operationId": "getProductById",
+        "tags": ["Products"],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the product to retrieve",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Product retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Product"
+                },
+                "example": {
+                  "id": 1,
+                  "name": "Turkey Sandwich",
+                  "description": "Fresh turkey sandwich with lettuce and tomato",
+                  "price": 8.99,
+                  "imageUrls": [
+                    "http://localhost:8080/uploads/products/img1.jpg",
+                    "http://localhost:8080/uploads/products/img2.jpg"
+                  ],
+                  "itemsInStock": 25,
+                  "itemsSold": 137
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Product not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Product not found",
+                  "message": "Product with ID 1 does not exist"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Update Product",
+        "description": "Update an existing product. Images are managed separately via the image API.",
+        "operationId": "updateProduct",
+        "tags": ["Products"],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the product to update",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductRequest"
+              },
+              "example": {
+                "name": "Premium Turkey Sandwich",
+                "description": "Fresh turkey sandwich with lettuce, tomato, and avocado",
+                "price": 9.99,
+                "itemsInStock": 30,
+                "itemsSold": 150
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Product updated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductBasic"
+                },
+                "example": {
+                  "id": 1,
+                  "name": "Premium Turkey Sandwich",
+                  "description": "Fresh turkey sandwich with lettuce, tomato, and avocado",
+                  "price": 9.99,
+                  "itemsInStock": 30,
+                  "itemsSold": 150
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Invalid input",
+                  "message": "Price must be greater than 0"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Product not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Product not found",
+                  "message": "Product with ID 1 does not exist"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Product",
+        "description": "Delete a product from the system. Associated images will also be removed.",
+        "operationId": "deleteProduct",
+        "tags": ["Products"],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the product to delete",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Product deleted successfully"
+          },
+          "400": {
+            "description": "Cannot delete product",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Product in use",
+                  "message": "Cannot delete product. It is currently assigned to vending machine channels."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Product not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Product not found",
+                  "message": "Product with ID 1 does not exist"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/product/{productId}/images": {
+      "post": {
+        "summary": "Upload Image to Product",
+        "description": "Upload a single image file and append it to the end of the product's image list",
+        "operationId": "uploadProductImage",
+        "tags": ["Product Images"],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the product",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Image file (JPEG, PNG, or WebP, max 5MB)"
+                  }
+                },
+                "required": ["file"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Image uploaded successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageUrlsResponse"
+                },
+                "example": {
+                  "imageUrls": [
+                    "http://localhost:8080/uploads/products/img1.jpg",
+                    "http://localhost:8080/uploads/products/img2.jpg",
+                    "http://localhost:8080/uploads/products/new-img.jpg"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid file or file too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Invalid file",
+                  "message": "File size exceeds 5MB limit"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Product not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Product not found",
+                  "message": "Product with ID 1 does not exist"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/product/{productId}/images/move": {
+      "post": {
+        "summary": "Move/Reorder Product Image",
+        "description": "Move an image from one position to another in the product's image list",
+        "operationId": "moveProductImage",
+        "tags": ["Product Images"],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the product",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveImageRequest"
+              },
+              "example": {
+                "fromIndex": 2,
+                "toIndex": 0
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Image moved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageUrlsResponse"
+                },
+                "example": {
+                  "imageUrls": [
+                    "http://localhost:8080/uploads/products/img3.jpg",
+                    "http://localhost:8080/uploads/products/img1.jpg",
+                    "http://localhost:8080/uploads/products/img2.jpg"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid index",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Invalid index",
+                  "message": "Index 5 is out of bounds. Product has only 3 images."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Product not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/product/{productId}/images/{index}": {
+      "delete": {
+        "summary": "Delete Product Image by Index",
+        "description": "Delete an image at a specific position from the product's image list",
+        "operationId": "deleteProductImage",
+        "tags": ["Product Images"],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the product",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          },
+          {
+            "name": "index",
+            "in": "path",
+            "required": true,
+            "description": "Index of the image to delete (0-based)",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image deleted successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageUrlsResponse"
+                },
+                "example": {
+                  "imageUrls": [
+                    "http://localhost:8080/uploads/products/img1.jpg",
+                    "http://localhost:8080/uploads/products/img3.jpg"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid index or cannot delete last image",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "invalidIndex": {
+                    "value": {
+                      "error": "Invalid index",
+                      "message": "Index 5 is out of bounds. Product has only 3 images."
+                    }
+                  },
+                  "lastImage": {
+                    "value": {
+                      "error": "Cannot delete last image",
+                      "message": "Products must have at least one image"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Product not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/store/{storeId}/menu": {
+      "get": {
+        "summary": "Get Menu for Vending Machine",
+        "description": "Retrieve the complete menu structure for a store's vending machines. Returns categories with their items and full product details including availability. This endpoint is designed for the vending machine touchscreen to display the menu.",
+        "operationId": "getMenu",
+        "tags": ["Menu"],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the store to get menu for",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Menu retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MenuResponse"
+                },
+                "example": {
+                  "categories": [
+                    {
+                      "id": 1,
+                      "name": "Beverages",
+                      "items": [
+                        { "id": 1, "type": "ITEM" },
+                        { "id": 2, "type": "ITEM" }
+                      ]
+                    },
+                    {
+                      "id": 2,
+                      "name": "Snacks",
+                      "items": [
+                        { "id": 3, "type": "ITEM" }
+                      ]
+                    }
+                  ],
+                  "items": [
+                    {
+                      "id": 1,
+                      "name": "Coca-Cola",
+                      "description": "Refreshing soda",
+                      "price": 1.99,
+                      "imageUrl": "http://localhost:8080/uploads/products/coca-cola.jpg",
+                      "availableQuantity": 12
+                    },
+                    {
+                      "id": 2,
+                      "name": "Sprite",
+                      "description": "Lemon-lime soda",
+                      "price": 1.99,
+                      "imageUrl": "http://localhost:8080/uploads/products/sprite.jpg",
+                      "availableQuantity": 8
+                    },
+                    {
+                      "id": 3,
+                      "name": "Chips",
+                      "description": "Crispy potato chips",
+                      "price": 2.49,
+                      "imageUrl": "http://localhost:8080/uploads/products/chips.jpg",
+                      "availableQuantity": 5
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Store not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Store not found",
+                  "message": "Store with ID 1 does not exist"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/product/vendingmachine/store/{storeId}": {
+      "get": {
+        "summary": "Get Products in Vending Machines",
+        "description": "Retrieve a list of all products currently available in vending machines for a specific store. Returns only products that are stocked in vending machine channels with available quantity (total stock minus reserved). This is used by the vending machine touchscreen to display available products for ordering.",
+        "operationId": "getProductsInVendingMachines",
+        "tags": ["Products"],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the store to get vending machine products for",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Products retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendingMachineProductListResponse"
+                },
+                "example": {
+                  "products": [
+                    {
+                      "id": 1,
+                      "name": "Turkey Sandwich",
+                      "price": 8.99,
+                      "imageUrl": "http://localhost:8080/uploads/products/turkey-sandwich.jpg",
+                      "availableQuantity": 5
+                    },
+                    {
+                      "id": 2,
+                      "name": "Coca-Cola",
+                      "price": 1.99,
+                      "imageUrl": "http://localhost:8080/uploads/products/coca-cola.jpg",
+                      "availableQuantity": 12
+                    },
+                    {
+                      "id": 3,
+                      "name": "Chips",
+                      "price": 2.49,
+                      "imageUrl": "http://localhost:8080/uploads/products/chips.jpg",
+                      "availableQuantity": 8
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Store not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Store not found",
+                  "message": "Store with ID 1 does not exist"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Product": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unique identifier for the product"
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the product",
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "description": "Detailed description of the product",
+            "maxLength": 500
+          },
+          "price": {
+            "type": "number",
+            "format": "decimal",
+            "description": "Price of the product in dollars",
+            "minimum": 0
+          },
+          "imageUrls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            },
+            "description": "Ordered list of product image URLs. First image is the primary/featured image."
+          },
+          "storeId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "ID of the store this product belongs to",
+            "example": 5524721560491442176
+          },
+          "itemsInStock": {
+            "type": "integer",
+            "description": "Number of items currently in stock",
+            "minimum": 0,
+            "example": 25
+          },
+          "itemsSold": {
+            "type": "integer",
+            "description": "Total number of items sold",
+            "minimum": 0,
+            "example": 137
+          }
+        },
+        "required": ["id", "name", "price", "imageUrls", "storeId", "itemsInStock", "itemsSold"]
+      },
+      "ImageUrlsResponse": {
+        "type": "object",
+        "properties": {
+          "imageUrls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            },
+            "description": "Ordered list of image URLs for the product. First image is considered the primary/featured image."
+          }
+        },
+        "required": ["imageUrls"]
+      },
+      "MoveImageRequest": {
+        "type": "object",
+        "properties": {
+          "fromIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Current position of the image (0-based index)"
+          },
+          "toIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "New position for the image (0-based index)"
+          }
+        },
+        "required": ["fromIndex", "toIndex"]
+      },
+      "CreateProductRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the product",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "description": "Detailed description of the product",
+            "maxLength": 500
+          },
+          "price": {
+            "type": "number",
+            "format": "decimal",
+            "description": "Price of the product in dollars",
+            "minimum": 0.01
+          },
+          "storeId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "ID of the store this product belongs to",
+            "example": 1
+          },
+          "itemsInStock": {
+            "type": "integer",
+            "description": "Initial number of items in stock",
+            "minimum": 0,
+            "example": 20
+          }
+        },
+        "required": ["name", "price", "storeId", "itemsInStock"]
+      },
+      "UpdateProductRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the product",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "description": "Detailed description of the product",
+            "maxLength": 500
+          },
+          "price": {
+            "type": "number",
+            "format": "decimal",
+            "description": "Price of the product in dollars",
+            "minimum": 0.01
+          },
+          "itemsInStock": {
+            "type": "integer",
+            "description": "Number of items currently in stock",
+            "minimum": 0,
+            "example": 25
+          },
+          "itemsSold": {
+            "type": "integer",
+            "description": "Total number of items sold",
+            "minimum": 0,
+            "example": 137
+          }
+        },
+        "required": ["name", "price", "description", "itemsInStock", "itemsSold"]
+      },
+      "ProductBasic": {
+        "type": "object",
+        "description": "Product information without image URLs",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unique identifier for the product"
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the product",
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "description": "Detailed description of the product",
+            "maxLength": 500
+          },
+          "price": {
+            "type": "number",
+            "format": "decimal",
+            "description": "Price of the product in dollars",
+            "minimum": 0
+          },
+          "itemsInStock": {
+            "type": "integer",
+            "description": "Number of items currently in stock",
+            "minimum": 0,
+            "example": 25
+          },
+          "itemsSold": {
+            "type": "integer",
+            "description": "Total number of items sold",
+            "minimum": 0,
+            "example": 137
+          }
+        },
+        "required": ["id", "name", "price", "itemsInStock", "itemsSold"]
+      },
+      "ProductSummaryWithImage": {
+        "type": "object",
+        "description": "Simplified product information for listing with single image",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unique identifier for the product",
+            "example": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the product",
+            "example": "Turkey Sandwich"
+          },
+          "price": {
+            "type": "number",
+            "format": "decimal",
+            "description": "Price of the product in dollars",
+            "minimum": 0,
+            "example": 8.99
+          },
+          "imageUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Primary/featured image URL for the product (first image from imageUrls array)",
+            "example": "http://localhost:8080/uploads/products/turkey-sandwich.jpg"
+          }
+        },
+        "required": ["id", "name", "price", "imageUrl"]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Error type or short description"
+          },
+          "message": {
+            "type": "string",
+            "description": "Detailed error message"
+          }
+        },
+        "required": ["error", "message"]
+      },
+      "VendingMachineProductListResponse": {
+        "type": "object",
+        "properties": {
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VendingMachineProduct"
+            },
+            "description": "List of products available in vending machines"
+          }
+        },
+        "required": ["products"]
+      },
+      "VendingMachineProduct": {
+        "type": "object",
+        "description": "Product available in vending machine with available quantity",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unique identifier for the product",
+            "example": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the product",
+            "example": "Turkey Sandwich"
+          },
+          "price": {
+            "type": "number",
+            "format": "decimal",
+            "description": "Price of the product in dollars",
+            "minimum": 0,
+            "example": 8.99
+          },
+          "imageUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Primary/featured image URL for the product",
+            "example": "http://localhost:8080/uploads/products/turkey-sandwich.jpg"
+          },
+          "availableQuantity": {
+            "type": "integer",
+            "description": "Total available quantity across all vending machine channels (total stock minus reserved)",
+            "minimum": 0,
+            "example": 5
+          }
+        },
+        "required": ["id", "name", "price", "imageUrl", "availableQuantity"]
+      },
+      "MenuResponse": {
+        "type": "object",
+        "description": "Complete menu structure for vending machine display",
+        "properties": {
+          "categories": {
+            "type": "array",
+            "description": "List of categories with their item references",
+            "items": {
+              "$ref": "#/components/schemas/MenuCategory"
+            }
+          },
+          "items": {
+            "type": "array",
+            "description": "List of all available items with full details",
+            "items": {
+              "$ref": "#/components/schemas/MenuItem"
+            }
+          }
+        },
+        "required": ["categories", "items"]
+      },
+      "MenuCategory": {
+        "type": "object",
+        "description": "Category containing references to items",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unique identifier for the category",
+            "example": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the category",
+            "example": "Beverages"
+          },
+          "items": {
+            "type": "array",
+            "description": "References to items in this category",
+            "items": {
+              "$ref": "#/components/schemas/MenuCategoryItem"
+            }
+          }
+        },
+        "required": ["id", "name", "items"]
+      },
+      "MenuCategoryItem": {
+        "type": "object",
+        "description": "Reference to an item within a category",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "ID of the referenced item",
+            "example": 1
+          },
+          "type": {
+            "type": "string",
+            "enum": ["ITEM"],
+            "description": "Type of entity (always ITEM for now)",
+            "example": "ITEM"
+          }
+        },
+        "required": ["id", "type"]
+      },
+      "MenuItem": {
+        "type": "object",
+        "description": "Full item details for the menu",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unique identifier for the item",
+            "example": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the item",
+            "example": "Coca-Cola"
+          },
+          "description": {
+            "type": "string",
+            "description": "Description of the item",
+            "example": "Refreshing soda"
+          },
+          "price": {
+            "type": "number",
+            "format": "decimal",
+            "description": "Price of the item in dollars",
+            "minimum": 0,
+            "example": 1.99
+          },
+          "imageUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Primary image URL for the item",
+            "example": "http://localhost:8080/uploads/products/coca-cola.jpg"
+          },
+          "availableQuantity": {
+            "type": "integer",
+            "description": "Available quantity in vending machines",
+            "minimum": 0,
+            "example": 12
+          }
+        },
+        "required": ["id", "name", "price", "imageUrl", "availableQuantity"]
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "JWT token for authentication"
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Products",
+      "description": "Operations for managing products"
+    },
+    {
+      "name": "Product Images",
+      "description": "Operations for managing product images"
+    },
+    {
+      "name": "Menu",
+      "description": "Operations for retrieving menu data for vending machines"
+    }
+  ]
+}

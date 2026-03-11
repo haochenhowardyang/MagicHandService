@@ -1,0 +1,39 @@
+pluginManagement {
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "BoneClaw"
+
+// App module
+include(":app")
+
+// Core modules
+include(":core:core-common")
+include(":core:core-network")
+include(":core:core-database")
+include(":core:core-domain")
+include(":core:core-ui")
+
+// Feature modules
+include(":feature:feature-products")
+include(":feature:feature-cart")
+include(":feature:feature-chatbot")
+include(":feature:feature-orders")

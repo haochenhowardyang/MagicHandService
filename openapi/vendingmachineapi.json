@@ -1,0 +1,1108 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "BoneClaw Vending Machine Service API",
+    "version": "1.0.0",
+    "description": "Service API for vending machine device operations, device integration, and order pickup in the BoneClaw system.\n\n## HTTP Client Settings\n- **Timeout:** 30s (connect/read/write)\n- **Retry:** On failure\n- **Serialization:** JSON via Moshi with `snake_case` field naming (device endpoints)\n\n## Timestamps\nAll timestamps are Unix milliseconds (not seconds).\n\n## Server Implementation Notes\n1. **Idempotency:** Track `command_id` to prevent duplicate execution\n2. **Command Delivery:** Via heartbeat response (polling) OR WebSocket (real-time)\n3. **Report Handling:** Accept single and batch submissions, always acknowledge\n4. **Time Sync:** Include `server_time` in heartbeat responses\n5. **Offline Detection:** No heartbeat for 2x interval = device offline"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080/api",
+      "description": "Local development server"
+    }
+  ],
+  "paths": {
+    "/vendingmachine/machine/{machineId}": {
+      "get": {
+        "summary": "Get Vending Machine by Machine ID",
+        "description": "Lookup a vending machine using its physical machineId. This allows devices to find their assigned vmId using only their hardware identifier.",
+        "operationId": "getVendingMachineByMachineId",
+        "tags": ["Vending Machine"],
+        "parameters": [
+          {
+            "name": "machineId",
+            "in": "path",
+            "required": true,
+            "description": "Globally unique identifier of the physical vending machine",
+            "schema": {
+              "type": "string",
+              "example": "VM-001-STORE-123"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Vending machine found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendingMachineByMachineIdResponse"
+                },
+                "example": {
+                  "vmId": 5,
+                  "machineId": "VM-001-STORE-123",
+                  "storeId": 1,
+                  "status": "ONLINE"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Machine ID not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Not found",
+                  "message": "No vending machine registered with machineId 'VM-001-STORE-123'"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pickup": {
+      "post": {
+        "summary": "Verify Pickup Code and Get Dispense Instructions",
+        "description": "Customer enters pickup code on any vending machine, and the system returns dispensing instructions showing which products to dispense from which vending machines. The response groups products and indicates which VM(s) should dispense them.",
+        "operationId": "verifyPickupCode",
+        "tags": ["Pickup"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PickupRequest"
+              },
+              "example": {
+                "pickupCode": "ABC123"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Pickup code verified successfully. Items ready to dispense.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupResponse"
+                },
+                "example": {
+                  "success": true,
+                  "orderId": 42,
+                  "message": "Pickup code verified. Please dispense items.",
+                  "items": [
+                    {
+                      "productId": 1,
+                      "productName": "Coca-Cola",
+                      "imageUrl": "http://localhost:8080/uploads/products/coca-cola.jpg",
+                      "vendingMachines": [
+                        {
+                          "vendingMachineId": 1,
+                          "tracks": [
+                            { "trackNumber": 2, "quantity": 1 },
+                            { "trackNumber": 5, "quantity": 1 }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "productId": 3,
+                      "productName": "Chips",
+                      "imageUrl": "http://localhost:8080/uploads/products/chips.jpg",
+                      "vendingMachines": [
+                        {
+                          "vendingMachineId": 1,
+                          "tracks": [
+                            { "trackNumber": 3, "quantity": 1 }
+                          ]
+                        },
+                        {
+                          "vendingMachineId": 2,
+                          "tracks": [
+                            { "trackNumber": 1, "quantity": 1 }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request - missing or invalid pickup code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupErrorResponse"
+                },
+                "example": {
+                  "success": false,
+                  "error": "Invalid request",
+                  "message": "Pickup code is required and must be 6 characters"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Pickup code not found or invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupErrorResponse"
+                },
+                "example": {
+                  "success": false,
+                  "error": "Code not found",
+                  "message": "Pickup code 'ABC123' does not exist or has already been used"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Pickup code has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupErrorResponse"
+                },
+                "example": {
+                  "success": false,
+                  "error": "Code expired",
+                  "message": "Pickup code expired at 2026-01-10T16:30:00Z"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/devices/{vmId}/activate": {
+      "post": {
+        "summary": "Activate Device",
+        "description": "Activate a vending machine device by linking its vmId with a machine_id. The vmId is the vending machine's database ID. Returns authentication token and operational intervals.",
+        "operationId": "activateDevice",
+        "tags": ["Device Activation"],
+        "parameters": [
+          {
+            "name": "vmId",
+            "in": "path",
+            "required": true,
+            "description": "Vending machine ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceActivationRequest"
+              },
+              "example": {
+                "machine_id": "VM-001-STORE-123"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Device activated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceActivationResponse"
+                },
+                "example": {
+                  "auth_token": "eyJhbGciOiJIUzI1NiIs...",
+                  "heartbeat_interval_ms": 30000,
+                  "telemetry_interval_ms": 600000
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid activation request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceErrorResponse"
+                },
+                "example": {
+                  "error": "INVALID_REQUEST",
+                  "code": 400,
+                  "message": "Missing required field: machine_id"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Vending machine not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceErrorResponse"
+                },
+                "example": {
+                  "error": "VM_NOT_FOUND",
+                  "code": 404,
+                  "message": "No vending machine found with id 1"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Machine ID mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceErrorResponse"
+                },
+                "example": {
+                  "error": "MACHINE_ID_MISMATCH",
+                  "code": 409,
+                  "message": "vmId 1 is assigned to machineId 'VM-002-STORE-123', not 'VM-001-STORE-123'"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/devices/{vmId}/heartbeat": {
+      "post": {
+        "summary": "Device Heartbeat",
+        "description": "Send device heartbeat with current state and telemetry. Returns server time and any pending commands for the device (polling mechanism for command delivery).",
+        "operationId": "deviceHeartbeat",
+        "tags": ["Device Communication"],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "vmId",
+            "in": "path",
+            "required": true,
+            "description": "Vending machine ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HeartbeatRequest"
+              },
+              "example": {
+                "timestamp": 1705123456789,
+                "state": "READY",
+                "temperature": 5,
+                "humidity": 60,
+                "pending_reports": 0
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Heartbeat acknowledged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatResponse"
+                },
+                "example": {
+                  "server_time": 1705123456800,
+                  "commands": [
+                    {
+                      "command_id": "cmd-123",
+                      "type": "VEND",
+                      "payload": {
+                        "lane_id": 5,
+                        "cargo_board": 1
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or expired auth token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceErrorResponse"
+                },
+                "example": {
+                  "error": "UNAUTHORIZED",
+                  "code": 401,
+                  "message": "Invalid or expired authentication token"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Vending machine not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceErrorResponse"
+                },
+                "example": {
+                  "error": "VM_NOT_FOUND",
+                  "code": 404,
+                  "message": "Vending machine not found: 1"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/devices/{vmId}/reports": {
+      "post": {
+        "summary": "Submit Vend Report",
+        "description": "Submit a single vend execution report. Used to report the outcome of a vend command.",
+        "operationId": "submitVendReport",
+        "tags": ["Vend Reporting"],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "vmId",
+            "in": "path",
+            "required": true,
+            "description": "Vending machine ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VendReport"
+              },
+              "example": {
+                "report_id": "rpt-456",
+                "command_id": "cmd-123",
+                "order_id": "order-789",
+                "success": true,
+                "error_code": null,
+                "error_message": null,
+                "execution_time_ms": 2500,
+                "timestamp": 1705123456789
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Report acknowledged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportAcknowledgement"
+                },
+                "example": {
+                  "acknowledged": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Vending machine not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/devices/{vmId}/reports/batch": {
+      "post": {
+        "summary": "Submit Vend Reports (Batch)",
+        "description": "Submit multiple vend execution reports in a single request. Useful for submitting queued reports when device was offline.",
+        "operationId": "submitVendReportsBatch",
+        "tags": ["Vend Reporting"],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "vmId",
+            "in": "path",
+            "required": true,
+            "description": "Vending machine ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/VendReport"
+                },
+                "minItems": 1
+              },
+              "example": [
+                {
+                  "report_id": "rpt-456",
+                  "command_id": "cmd-123",
+                  "order_id": "order-789",
+                  "success": true,
+                  "error_code": null,
+                  "error_message": null,
+                  "execution_time_ms": 2500,
+                  "timestamp": 1705123456789
+                },
+                {
+                  "report_id": "rpt-457",
+                  "command_id": "cmd-124",
+                  "order_id": "order-790",
+                  "success": false,
+                  "error_code": "MOTOR_JAM",
+                  "error_message": "Motor jammed during vend operation",
+                  "execution_time_ms": 5000,
+                  "timestamp": 1705123459789
+                }
+              ]
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Reports acknowledged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchReportAcknowledgement"
+                },
+                "example": {
+                  "results": [
+                    {
+                      "acknowledged": true
+                    },
+                    {
+                      "acknowledged": true
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Vending machine not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "VendingMachineByMachineIdResponse": {
+        "type": "object",
+        "description": "Response for machine lookup operations - contains essential VM info without full channel details",
+        "properties": {
+          "vmId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Database ID of the vending machine",
+            "example": 5
+          },
+          "machineId": {
+            "type": "string",
+            "description": "Globally unique identifier for the physical vending machine hardware",
+            "example": "VM-001-STORE-123"
+          },
+          "storeId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "ID of the store this vending machine belongs to",
+            "example": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": ["ONLINE", "OFFLINE", "MAINTENANCE"],
+            "description": "Current operational status of the vending machine"
+          }
+        },
+        "required": ["vmId", "machineId", "storeId", "status"]
+      },
+      "PickupRequest": {
+        "type": "object",
+        "required": ["pickupCode"],
+        "properties": {
+          "pickupCode": {
+            "type": "string",
+            "description": "The pickup code entered by customer",
+            "minLength": 6,
+            "maxLength": 6,
+            "pattern": "^[A-Z0-9]{6}$",
+            "example": "ABC123"
+          }
+        }
+      },
+      "PickupResponse": {
+        "type": "object",
+        "required": ["success", "orderId", "message", "items"],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "Whether the pickup code was verified successfully",
+            "example": true
+          },
+          "orderId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Internal order ID",
+            "example": 42
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable message",
+            "example": "Pickup code verified. Please dispense items."
+          },
+          "items": {
+            "type": "array",
+            "description": "List of products to dispense, grouped by product with VM dispensing instructions",
+            "items": {
+              "$ref": "#/components/schemas/DispenseItem"
+            }
+          }
+        }
+      },
+      "DispenseItem": {
+        "type": "object",
+        "required": ["productId", "productName", "imageUrl", "vendingMachines"],
+        "properties": {
+          "productId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Product ID",
+            "example": 1
+          },
+          "productName": {
+            "type": "string",
+            "description": "Name of the product",
+            "example": "Coca-Cola"
+          },
+          "imageUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Primary image URL for the product",
+            "example": "http://localhost:8080/uploads/products/coca-cola.jpg"
+          },
+          "vendingMachines": {
+            "type": "array",
+            "description": "List of vending machines and quantities to dispense from each",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/VendingMachineDispense"
+            }
+          }
+        }
+      },
+      "VendingMachineDispense": {
+        "type": "object",
+        "required": ["vendingMachineId", "tracks"],
+        "properties": {
+          "vendingMachineId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Vending machine ID to dispense from",
+            "example": 1
+          },
+          "tracks": {
+            "type": "array",
+            "description": "List of tracks to dispense from with quantities",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/TrackDispense"
+            }
+          }
+        }
+      },
+      "TrackDispense": {
+        "type": "object",
+        "required": ["trackNumber", "quantity"],
+        "properties": {
+          "trackNumber": {
+            "type": "integer",
+            "description": "Physical track/channel number on the vending machine",
+            "example": 3
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "Quantity to dispense from this track",
+            "minimum": 1,
+            "example": 1
+          }
+        }
+      },
+      "PickupErrorResponse": {
+        "type": "object",
+        "required": ["success", "error", "message"],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "Always false for error responses",
+            "example": false
+          },
+          "error": {
+            "type": "string",
+            "description": "Error type or short description",
+            "example": "Code not found"
+          },
+          "message": {
+            "type": "string",
+            "description": "Detailed error message",
+            "example": "Pickup code 'ABC123' does not exist or has already been used"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Error type or short description"
+          },
+          "message": {
+            "type": "string",
+            "description": "Detailed error message"
+          }
+        },
+        "required": ["error", "message"]
+      },
+      "DeviceErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Error code"
+          },
+          "code": {
+            "type": "integer",
+            "description": "HTTP status code"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable error message"
+          }
+        },
+        "required": ["error", "code", "message"]
+      },
+      "DeviceActivationRequest": {
+        "type": "object",
+        "properties": {
+          "machine_id": {
+            "type": "string",
+            "description": "Physical machine identifier to link with the vending machine"
+          }
+        },
+        "required": ["machine_id"]
+      },
+      "DeviceActivationResponse": {
+        "type": "object",
+        "properties": {
+          "auth_token": {
+            "type": "string",
+            "description": "Authentication token for subsequent API calls"
+          },
+          "heartbeat_interval_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Interval in milliseconds for sending heartbeats",
+            "example": 30000
+          },
+          "telemetry_interval_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Interval in milliseconds for sending telemetry data",
+            "example": 600000
+          }
+        },
+        "required": ["auth_token", "heartbeat_interval_ms", "telemetry_interval_ms"]
+      },
+      "HeartbeatRequest": {
+        "type": "object",
+        "properties": {
+          "timestamp": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix timestamp in milliseconds"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DeviceState"
+          },
+          "temperature": {
+            "type": "number",
+            "description": "Current temperature in Celsius"
+          },
+          "humidity": {
+            "type": "number",
+            "description": "Current humidity percentage"
+          },
+          "pending_reports": {
+            "type": "integer",
+            "description": "Number of vend reports waiting to be submitted"
+          }
+        },
+        "required": ["timestamp", "state"]
+      },
+      "HeartbeatResponse": {
+        "type": "object",
+        "properties": {
+          "server_time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Server timestamp in Unix milliseconds for time synchronization"
+          },
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Command"
+            },
+            "description": "List of pending commands for the device to execute"
+          }
+        },
+        "required": ["server_time", "commands"]
+      },
+      "DeviceState": {
+        "type": "string",
+        "enum": ["INITIALIZING", "CONNECTING", "READY", "OFFLINE", "VENDING", "ERROR"],
+        "description": "Current operational state of the device"
+      },
+      "Command": {
+        "type": "object",
+        "properties": {
+          "command_id": {
+            "type": "string",
+            "description": "Unique identifier for this command (used for idempotency)"
+          },
+          "type": {
+            "$ref": "#/components/schemas/CommandType"
+          },
+          "payload": {
+            "type": "object",
+            "description": "Command-specific payload data"
+          }
+        },
+        "required": ["command_id", "type", "payload"]
+      },
+      "CommandType": {
+        "type": "string",
+        "enum": ["VEND", "SET_LIGHT", "SET_REFRIGERATION", "REBOOT", "UPDATE_CONFIG"],
+        "description": "Type of command to execute"
+      },
+      "VendCommandPayload": {
+        "type": "object",
+        "description": "Payload for VEND command - dispense item from specified lane",
+        "properties": {
+          "lane_id": {
+            "type": "integer",
+            "description": "Lane number to dispense from"
+          },
+          "cargo_board": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Optional cargo board identifier"
+          },
+          "use_lift": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Whether to use the lift mechanism"
+          }
+        },
+        "required": ["lane_id"]
+      },
+      "SetLightCommandPayload": {
+        "type": "object",
+        "description": "Payload for SET_LIGHT command - control machine lighting",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "Turn light on (true) or off (false)"
+          }
+        },
+        "required": ["on"]
+      },
+      "SetRefrigerationCommandPayload": {
+        "type": "object",
+        "description": "Payload for SET_REFRIGERATION command - control cooling system",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "Turn refrigeration on (true) or off (false)"
+          }
+        },
+        "required": ["on"]
+      },
+      "RebootCommandPayload": {
+        "type": "object",
+        "description": "Payload for REBOOT command - reboot the device",
+        "properties": {}
+      },
+      "UpdateConfigCommandPayload": {
+        "type": "object",
+        "description": "Payload for UPDATE_CONFIG command - update device configuration",
+        "additionalProperties": true
+      },
+      "VendReport": {
+        "type": "object",
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "description": "Unique identifier for this report"
+          },
+          "command_id": {
+            "type": "string",
+            "description": "ID of the command this report is for"
+          },
+          "order_id": {
+            "type": "string",
+            "description": "Associated order identifier"
+          },
+          "success": {
+            "type": "boolean",
+            "description": "Whether the vend operation succeeded"
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true,
+            "description": "Error code if operation failed"
+          },
+          "error_message": {
+            "type": "string",
+            "nullable": true,
+            "description": "Human-readable error message if operation failed"
+          },
+          "execution_time_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Time taken to execute the operation in milliseconds"
+          },
+          "timestamp": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix timestamp in milliseconds when the report was generated"
+          }
+        },
+        "required": ["report_id", "command_id", "order_id", "success", "execution_time_ms", "timestamp"]
+      },
+      "ReportAcknowledgement": {
+        "type": "object",
+        "properties": {
+          "acknowledged": {
+            "type": "boolean",
+            "description": "Whether the report was acknowledged"
+          }
+        },
+        "required": ["acknowledged"]
+      },
+      "BatchReportAcknowledgement": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportAcknowledgement"
+            },
+            "description": "Acknowledgement results for each submitted report"
+          }
+        },
+        "required": ["results"]
+      },
+      "WebSocketCommandMessage": {
+        "type": "object",
+        "description": "WebSocket message from server to client containing a command",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["command"],
+            "description": "Message type"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/Command"
+          }
+        },
+        "required": ["type", "payload"]
+      },
+      "WebSocketPingMessage": {
+        "type": "object",
+        "description": "WebSocket ping message from server",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["ping"],
+            "description": "Message type"
+          }
+        },
+        "required": ["type"]
+      },
+      "WebSocketPongMessage": {
+        "type": "object",
+        "description": "WebSocket pong response from client",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["pong"],
+            "description": "Message type"
+          }
+        },
+        "required": ["type"]
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "JWT token or device authentication token"
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Vending Machine",
+      "description": "Operations for vending machine device lookup"
+    },
+    {
+      "name": "Pickup",
+      "description": "Operations for pickup code verification and order fulfillment at vending machines"
+    },
+    {
+      "name": "Device Activation",
+      "description": "Device activation and authentication"
+    },
+    {
+      "name": "Device Communication",
+      "description": "Heartbeat and device state management"
+    },
+    {
+      "name": "Vend Reporting",
+      "description": "Vend operation result reporting"
+    }
+  ],
+  "x-websocket": {
+    "url": "ws://host:8080/ws",
+    "description": "WebSocket endpoint for real-time command delivery",
+    "queryParameters": {
+      "vm_id": {
+        "type": "integer",
+        "required": true,
+        "description": "Vending machine ID"
+      }
+    },
+    "headers": {
+      "Authorization": {
+        "type": "string",
+        "required": true,
+        "description": "Bearer {authToken}"
+      }
+    },
+    "reconnectBackoff": {
+      "description": "Exponential backoff strategy: 5s -> 10s -> 20s -> 40s -> max 60s",
+      "initialDelayMs": 5000,
+      "maxDelayMs": 60000,
+      "multiplier": 2
+    },
+    "messages": {
+      "serverToClient": [
+        {
+          "type": "command",
+          "description": "Server sends command for device to execute",
+          "schema": {
+            "$ref": "#/components/schemas/WebSocketCommandMessage"
+          }
+        },
+        {
+          "type": "ping",
+          "description": "Server sends ping to check connection",
+          "schema": {
+            "$ref": "#/components/schemas/WebSocketPingMessage"
+          }
+        }
+      ],
+      "clientToServer": [
+        {
+          "type": "pong",
+          "description": "Client responds to server ping",
+          "schema": {
+            "$ref": "#/components/schemas/WebSocketPongMessage"
+          }
+        }
+      ]
+    }
+  }
+}
